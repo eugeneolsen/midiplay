@@ -11,6 +11,7 @@
 #include <cxxmidi/event.hpp>
 #include <cxxmidi/message.hpp>
 #include <filesystem>
+#include <getopt.h>  // For optind reset
 
 using namespace MidiPlay;
 using namespace Catch;
@@ -108,6 +109,8 @@ TEST_CASE("MusicalDirector with loaded MIDI file", "[musical_director][integrati
     }
     
     SECTION("works with file containing intro segments") {
+        optind = 0;  // Reset getopt global state (GNU: complete reinitialization)
+        
         const char* argv[] = {"midiplay", testFile.c_str()};
         Options options(2, const_cast<char**>(argv));
         options.parse();

@@ -39,7 +39,7 @@ midiplay-installer/
 
 1. **Extract the package** (if downloaded as archive):
    ```bash
-   tar -xzf midiplay-installer-v1.6.0.tar.gz
+   tar -xzf midiplay-installer-v1.7.0.tar.gz
    ```
 
 2. **Navigate to the installer directory**:
@@ -290,6 +290,14 @@ After installation:
 - D.C. al Fine uses the between-verse pause before starting *al fine*
 - Improved readability and clarity for command line options
 
+### Upgrading to v1.7.0
+
+**⚠️ `-t` has changed** for hymns whose beat is not a quarter note
+
+**What's New in v1.7.0:**
+- The tempo is shown, and `-t` is given, in the hymn's own beat as in the hymnbook: a dotted quarter in 6/8, a half note in 2/2.  `-t88` on a 6/8 hymn is now 88 dotted quarters per minute
+- `-t0` and numbers that are too large are rejected
+
 
 ### General Updates
 
@@ -313,7 +321,7 @@ This software is distributed under the terms specified in the original project l
 
 The Organ Pi MIDI File Player is designed specifically for church organists and musicians who need a reliable, simple MIDI file player for live performance. It supports custom MIDI markers for introductions, multiple verses, and various playback options optimized for liturgical use.
 
-**Version**: 1.6.0  
+**Version**: 1.7.0  
 **Architecture**: ARM64  
 **Target Platform**: Raspberry Pi 4B+ with Debian 12
 

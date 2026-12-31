@@ -1,6 +1,11 @@
 #include "external/catch_amalgamated.hpp"
 #include "../midi_loader.hpp"
 #include "../options.hpp"
+#include "../playback_orchestrator.hpp"
+#include <cxxmidi/output/default.hpp>
+#include <fstream>
+#include <map>
+#include <unistd.h>
 #include <filesystem>
 #include <getopt.h>  // For optind reset
 
@@ -407,5 +412,149 @@ TEST_CASE("MidiLoader: Verse Counting", "[business_logic][midi_loader][integrati
         
         // Should use command-line value
         REQUIRE(verses == 3);
+    }
+}
+
+// ============================================================================
+// Tempo in the hymn's beat
+// ============================================================================
+
+namespace {
+
+constexpr uint32_t PPQ = 480;
+
+struct Sig { uint32_t tick; uint8_t beats; uint8_t power; };
+
+struct TempoCase {
+    const char* name;
+    std::vector<Sig> signatures;        // track 0
+    int qpm;                            // 0 = no tempo event
+    int bpm;                            // expected
+    uint32_t lyricTick = 0;             // a lyric (dropped on load) in track 0
+    bool tempoFirst = false;            // tempo event before the time signature
+    std::vector<Sig> otherTrack = {};   // track 1
+};
+
+void appendEvent(std::string& track, uint32_t delta, const std::string& event) {
+    std::string vlq(1, static_cast<char>(delta & 0x7F));
+    while (delta >>= 7) vlq.insert(vlq.begin(), static_cast<char>(0x80 | (delta & 0x7F)));
+    track += vlq + event;
+}
+
+std::string trackChunk(const TempoCase& c, const std::vector<Sig>& signatures, bool first) {
+    std::map<std::pair<uint32_t, int>, std::string> events;     // (tick, order)
+    int order = 1;
+    for (const Sig& s : signatures) {
+        events[{s.tick, order++}] = std::string{'\xFF', '\x58', '\x04', static_cast<char>(s.beats),
+                                                static_cast<char>(s.power), '\x18', '\x08'};
+    }
+    if (first && c.qpm) {
+        uint32_t usec = 60000000 / c.qpm;
+        events[{0, c.tempoFirst ? 0 : 100}] = std::string{'\xFF', '\x51', '\x03', static_cast<char>(usec >> 16),
+                                                          static_cast<char>(usec >> 8), static_cast<char>(usec)};
+    }
+    if (first && c.lyricTick) {
+        events[{c.lyricTick, 0}] = std::string{'\xFF', '\x05', '\x02', 'l', 'a'};
+    }
+
+    std::string data;
+    uint32_t now = 0;
+    for (const auto& [at, event] : events) {
+        appendEvent(data, at.first - now, event);
+        now = at.first;
+    }
+    appendEvent(data, 0, std::string{'\xFF', '\x2F', '\x00'});
+
+    uint32_t size = data.size();
+    return std::string("MTrk") + char(size >> 24) + char(size >> 16) + char(size >> 8) + char(size) + data;
+}
+
+std::string writeTempoFile(const TempoCase& c) {
+    std::string path = (fs::temp_directory_path() / ("midiplay_tempo_" + std::to_string(getpid()) + ".mid")).string();
+    int tracks = c.otherTrack.empty() ? 1 : 2;
+    std::string data = std::string("MThd") + std::string{0, 0, 0, 6, 0, 1, 0, char(tracks),
+                                                         char(PPQ >> 8), char(PPQ & 0xFF)};
+    data += trackChunk(c, c.signatures, true);
+    if (tracks == 2) data += trackChunk(c, c.otherTrack, false);
+    std::ofstream(path, std::ios::binary) << data;
+    return path;
+}
+
+void loadTempoFile(MidiLoader& loader, const TempoCase& c, const std::string& tempoOption = "") {
+    std::string path = writeTempoFile(c);
+    std::vector<const char*> argv = {"midiplay", path.c_str()};
+    if (!tempoOption.empty()) argv.push_back(tempoOption.c_str());
+    optind = 0;
+    Options options(argv.size(), const_cast<char**>(argv.data()));
+    REQUIRE(options.parse() == 0);
+    REQUIRE(loader.loadFile(path, options));
+    fs::remove(path);
+}
+
+} // namespace
+
+TEST_CASE("MidiLoader: tempo is in the hymn's beat", "[midi_loader][tempo]") {
+    const TempoCase cases[] = {
+        {"4/4",                         {{0, 4, 2}}, 120, 120},
+        {"3/4",                         {{0, 3, 2}}, 90, 90},
+        {"2/2",                         {{0, 2, 1}}, 104, 52},
+        {"6/8",                         {{0, 6, 3}}, 132, 88},
+        {"9/8",                         {{0, 9, 3}}, 90, 60},
+        {"12/8",                        {{0, 12, 3}}, 90, 60},
+        {"3/8",                         {{0, 3, 3}}, 60, 120},
+        {"1/8 pickup to 6/8",           {{0, 1, 3}, {240, 6, 3}}, 132, 88},
+        {"1/4 pickup to 2/2",           {{0, 1, 2}, {480, 2, 1}}, 96, 48},
+        {"1/8 pickup to 4/4",           {{0, 1, 3}, {240, 4, 2}}, 70, 70},
+        {"dropped lyric in the pickup", {{0, 1, 3}, {240, 6, 3}}, 132, 88, 120},
+        {"full 3/4 measure, then 2/4",  {{0, 3, 2}, {1440, 2, 2}}, 90, 90},
+        {"6/8, 5/8 late in the piece",  {{0, 6, 3}, {14400, 5, 3}}, 78, 52},
+        {"two signatures at tick 0",    {{0, 6, 3}, {0, 4, 2}}, 132, 88},
+        {"first signature after tick 0",{{1440, 6, 3}}, 100, 100},
+        {"invalid first signature",     {{0, 0, 3}}, 100, 100},
+        {"invalid second signature",    {{0, 1, 3}, {240, 6, 8}}, 60, 120},
+        {"no time signature",           {}, 100, 100},
+        {"no tempo, 6/8",               {{0, 6, 3}}, 0, 80},
+        {"no tempo, no signature",      {}, 0, 120},
+        {"rounded to nearest",          {{0, 6, 3}}, 56, 37},
+        {"tempo before the signature",  {{0, 6, 3}}, 132, 88, 0, true},
+        {"other tracks don't count",    {{0, 1, 3}}, 60, 120, 0, false, {{240, 6, 3}}},
+    };
+
+    for (const TempoCase& c : cases) {
+        DYNAMIC_SECTION(c.name) {
+            MidiLoader loader;
+            loadTempoFile(loader, c);
+
+            REQUIRE(loader.getFileTempo() == c.bpm);
+            REQUIRE(loader.getBpm() == c.bpm);
+            REQUIRE(loader.speedForBpm(loader.getBpm()) == 1.0);
+        }
+    }
+}
+
+TEST_CASE("MidiLoader: -t is in the hymn's beat", "[midi_loader][tempo]") {
+    MidiLoader loader;
+
+    SECTION("half the file's tempo") {
+        loadTempoFile(loader, {"6/8", {{0, 6, 3}}, 132, 88}, "-t44");
+
+        REQUIRE(loader.getBpm() == 44);
+        REQUIRE(loader.getFileTempo() == 88);
+        REQUIRE(loader.speedForBpm(loader.getBpm()) == Catch::Approx(0.5));
+    }
+
+    SECTION("asking for the rounded file tempo keeps the speed exactly 1") {
+        loadTempoFile(loader, {"6/8", {{0, 6, 3}}, 56, 37}, "-t37");
+
+        REQUIRE(loader.speedForBpm(loader.getBpm()) == 1.0);
+
+        cxxmidi::output::Default outport;
+        cxxmidi::player::PlayerSync player(&outport);
+        player.SetFile(&loader.getFile());
+        PlaybackSynchronizer sync;
+        PlaybackOrchestrator orchestrator(player, sync, loader);
+        orchestrator.initialize();
+
+        REQUIRE(player.GetSpeed() == 1.0f);
     }
 }

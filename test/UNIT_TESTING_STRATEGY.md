@@ -1738,7 +1738,6 @@ BOOST_AUTO_TEST_CASE(TempoOverride_CalculatesCorrectly)
     opts.parse();
     
     BOOST_CHECK_EQUAL(opts.getBpm(), 120);
-    BOOST_CHECK_EQUAL(opts.getUsecPerBeat(), 500000);  // 60000000/120
     
     freeArgv(argv, args.size());
 }

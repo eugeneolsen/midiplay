@@ -72,6 +72,7 @@ public:
     int getUSecPerTick() const { return uSecPerTick_; }
     int getFileTempo() const;
     int getBpm() const;
+    double speedForBpm(int bpm) const;
     MidiTicks getPauseTicks() const;
     float getSpeed() const { return speed_; }
     

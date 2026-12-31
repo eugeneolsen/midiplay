@@ -71,6 +71,8 @@ Play the introduction and then play the number of verses specified in `<verses>`
 
 Play the hymn at `<bpm>` beats per minute. Overrides the tempo specified in the MIDI file.
 
+The beat is the hymn's own, as in the hymnbook: a dotted quarter note in 6/8, 9/8 and 12/8, a half note in 2/2, an eighth note in 3/8, otherwise the note of the time signature's bottom number.  So `-t88` on a 6/8 hymn means 88 dotted quarter notes per minute.  The tempo displayed during playback uses the same beat.  `<bpm>` must be greater than zero.
+
 ---
 
 **`-x<verses>`**  
@@ -93,6 +95,7 @@ MIT - see [LICENSE](LICENSE.md) document.
 cxxmidi: MIT
 
 ## Release History
+Version 1.7.0 - 2026.12.31 Show the tempo, and take `-t`, in the hymn's beat (a dotted quarter in 6/8).  Reject `-t0`.  
 Version 1.6.0 - 2025.12.16 Add between-verse pause to D.C. al Fine.
 Version 1.5.9 - 2025.10.20 Unit tests, minor bug fixes, more code cleanup.  
 Version 1.5.8 - 2025.10.08 Various code cleanup changes.  No user-facing changes.  

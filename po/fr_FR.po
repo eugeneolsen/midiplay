@@ -266,6 +266,10 @@ msgstr "Option Goto pas encore implémentée. Démarrage au début."
 msgid "Tempo must be numeric."
 msgstr "Le tempo doit être numérique."
 
+#: options.hpp
+msgid "Tempo is out of range."
+msgstr "Le tempo est hors limites."
+
 #: options.hpp:253
 msgid "Invalid option encountered."
 msgstr "Option invalide rencontrée."

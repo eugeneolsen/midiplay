@@ -207,7 +207,6 @@ TEST_CASE("Options tempo override", "[options][unit]") {
         opts.parse();
         
         REQUIRE(opts.getBpm() == 120);
-        REQUIRE(opts.getUsecPerBeat() == 500000);  // 60000000/120
         
         freeArgv(argv, args.size());
     }
@@ -221,9 +220,23 @@ TEST_CASE("Options tempo override", "[options][unit]") {
         opts.parse();
         
         REQUIRE(opts.getBpm() == 90);
-        REQUIRE(opts.getUsecPerBeat() == 666666);  // 60000000/90
         
         freeArgv(argv, args.size());
+    }
+}
+
+TEST_CASE("Options tempo out of range", "[options][unit]") {
+    // -t0 used to divide by zero; an oversized number made std::stoi throw
+    for (const char* tempo : {"-t0", "-t99999999999", "--tempo="}) {
+        resetGetopt();
+        std::vector<std::string> args = {"play", tempo, "test.mid"};
+        char** argv = makeArgv(args);
+
+        Options opts(args.size(), argv);
+
+        INFO(tempo);
+        REQUIRE(opts.parse() == MidiPlay::OptionsParseResult::INVALID_TEMPO);
+        REQUIRE(opts.getBpm() == 0);
     }
 }
 

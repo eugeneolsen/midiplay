@@ -262,6 +262,10 @@ msgstr "Opção Goto ainda não implementada. Começando do início."
 msgid "Tempo must be numeric."
 msgstr "O tempo deve ser numérico."
 
+#: options.hpp
+msgid "Tempo is out of range."
+msgstr "O tempo está fora do intervalo."
+
 #: options.hpp:253
 msgid "Invalid option encountered."
 msgstr "Opção inválida encontrada."

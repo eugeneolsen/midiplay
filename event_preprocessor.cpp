@@ -12,6 +12,57 @@ using cxxmidi::Message;
 
 namespace MidiPlay {
 
+namespace {
+
+struct Meter {
+    uint8_t beats;
+    uint8_t denominatorPower;
+
+    bool isValid() const { return beats > 0 && denominatorPower < 8; }
+
+    uint64_t measureTicks(uint16_t ticksPerQuarter) const {
+        return uint64_t(beats) * 4 * ticksPerQuarter >> denominatorPower;
+    }
+
+    // The note of the bottom number, or a dotted one in a compound meter.
+    double beatInQuarters() const {
+        double note = 4.0 / (1 << denominatorPower);
+        bool compound = denominatorPower >= 3 && beats > 3 && beats % 3 == 0;
+        return compound ? 3 * note : note;
+    }
+};
+
+// The meter the tempo is marked in: the one at tick 0 (else 4/4), unless that
+// is a pickup measure, followed within its length by a longer one.
+Meter mainMeter(const cxxmidi::Track& track, uint16_t ticksPerQuarter) {
+    const Meter commonTime{4, 2};
+    Meter first = commonTime;
+    bool haveFirst = false;
+    uint64_t tick = 0;
+
+    for (const Event& event : track) {
+        tick += event.Dt();
+        if (!event.IsMeta(Message::MetaType::TimeSignature) || event.size() < 4) continue;
+
+        Meter meter{event[2], event[3]};
+        if (!haveFirst) {
+            if (tick != 0 || !meter.isValid()) return commonTime;
+            first = meter;
+            haveFirst = true;
+            continue;
+        }
+
+        uint64_t measure = first.measureTicks(ticksPerQuarter);
+        bool pickup = meter.isValid() && tick > 0 && tick <= measure
+                      && measure < meter.measureTicks(ticksPerQuarter);
+        return pickup ? meter : first;
+    }
+
+    return first;
+}
+
+} // namespace
+
 // Define the static constexpr array that was declared in the header
 const char* const EventPreProcessor::keys_[] = {
     "Gb", "Db", "Ab", "Eb", "Bb", "F", "C",
@@ -32,6 +83,11 @@ void EventPreProcessor::reset() {
     
     verses_ = 0;
     uSecPerQuarter_ = 0;
+    // MIDI default (120 quarter notes per minute) for a file with no tempo event
+    fileTempo_ = Midi::DEFAULT_TEMPO_BPM;
+    bpm_ = Midi::DEFAULT_TEMPO_BPM;
+    fileQpm_ = Midi::DEFAULT_TEMPO_BPM;
+    beatInQuarters_ = 1.0;
     pauseTicks_ = MidiTicks();
     
     potentialStuckNote_ = false;
@@ -141,34 +197,41 @@ void EventPreProcessor::processTempoEvent(const Event& event, const Options& opt
                           static_cast<uint32_t>(event[4]);
         
         if (firstTempo_) {
-            bpm_ = options.getBpm();
-            int uSecPerBeat = options.getUsecPerBeat();
-            float speed = options.getSpeed();
-
             if (uSecPerQuarter_ > 0) {
-                double qpm = static_cast<double>(MidiPlay::MICROSECONDS_PER_MINUTE) / uSecPerQuarter_;
-                fileTempo_ = static_cast<int>(qpm * (std::pow(2.0, timeSignature_.denominator) / MidiPlay::QUARTER_NOTE_DENOMINATOR));
-            }
-            else {
-                uSecPerQuarter_ = Midi::DEFAULT_TEMPO_USEC_PER_QUARTER; // Default to 120 bpm if no tempo specified
-                fileTempo_ = Midi::DEFAULT_TEMPO_BPM;
+                fileQpm_ = static_cast<double>(MidiPlay::MICROSECONDS_PER_MINUTE) / uSecPerQuarter_;
+            } else {
+                uSecPerQuarter_ = Midi::DEFAULT_TEMPO_USEC_PER_QUARTER; // Default to 120 qpm if no tempo specified
             }
 
-            if (bpm_ > 0) {
-                int qpm = MidiPlay::MICROSECONDS_PER_MINUTE / uSecPerBeat;  // Quarter notes per minute
-                bpm_ = qpm * (std::pow(2.0, timeSignature_.denominator) / MidiPlay::QUARTER_NOTE_DENOMINATOR);
-                
-                if (uSecPerBeat) {
-                    // Note: speed calculation would need to be handled by caller
-                }
-            }
-            else {
-                bpm_ = fileTempo_;
-            }
-           
+            updateFileTempo();
+            bpm_ = resolveBpm(options);
+
             firstTempo_ = false;
         }
     }
+}
+
+void EventPreProcessor::updateFileTempo() {
+    fileTempo_ = static_cast<int>(std::lround(fileQpm_ / beatInQuarters_));
+}
+
+void EventPreProcessor::resolveBeat(const cxxmidi::Track& track0, uint16_t ticksPerQuarter,
+                                    const Options& options) {
+    beatInQuarters_ = mainMeter(track0, ticksPerQuarter).beatInQuarters();
+    updateFileTempo();
+    bpm_ = resolveBpm(options);
+}
+
+// Effective tempo for options: the requested bpm, or the file's own tempo
+// when no bpm was requested.
+int EventPreProcessor::resolveBpm(const Options& options) const {
+    return options.getBpm() > 0 ? options.getBpm() : fileTempo_;
+}
+
+double EventPreProcessor::speedForBpm(int bpm) const {
+    // fileTempo_ is rounded, so asking for it must not change the speed.
+    if (bpm == fileTempo_) return 1.0;
+    return bpm * beatInQuarters_ / fileQpm_;
 }
 
 // Process key signature events

@@ -2,6 +2,7 @@
 
 #include <regex>
 #include <string>
+#include <stdexcept>
 #include <unistd.h>
 #include <iostream>
 
@@ -38,9 +39,8 @@ private:
     int argc_;
     char** argv_;
 
-    int bpm_ = 0;
+    int bpm_ = 0;    // In beats of the hymn per minute; 0 = the file's tempo
     int verses_;    // Set in constructor
-    int usec_per_beat_ = 0;
 
     float speed_ = 1.0;
     bool staging_ = false;
@@ -98,14 +98,24 @@ private:
     }
     
     int handleTempoOption(const char* optarg) {
-        if (isNumeric(optarg)) {
-            bpm_ = std::stoi(optarg);
-            usec_per_beat_ = MidiPlay::MICROSECONDS_PER_MINUTE / bpm_;
-            return MidiPlay::OptionsParseResult::SUCCESS;
-        } else {
+        if (!isNumeric(optarg)) {
             std::cerr << _("Tempo must be numeric.") << std::endl;
             return MidiPlay::OptionsParseResult::INVALID_TEMPO;
         }
+
+        int bpm = 0;
+        try {
+            bpm = std::stoi(optarg);
+        } catch (const std::logic_error&) {     // empty, or too large for an int
+        }
+
+        if (bpm <= 0) {
+            std::cerr << _("Tempo is out of range.") << std::endl;
+            return MidiPlay::OptionsParseResult::INVALID_TEMPO;
+        }
+
+        bpm_ = bpm;
+        return MidiPlay::OptionsParseResult::SUCCESS;
     }
     
     void handleVersesOption(const char* optarg, bool playIntro) {
@@ -140,10 +150,6 @@ public:
 
     int getVerses() const {
         return verses_;
-    }
-
-    int getUsecPerBeat() const {
-        return usec_per_beat_;
     }
 
     float getSpeed() const {

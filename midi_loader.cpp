@@ -55,9 +55,6 @@ bool MidiLoader::loadFile(const std::string& path, const Options& options) {
     // Store playIntro flag from command-line options
     playIntro_ = options.isPlayIntro();
     
-    // Check for tempo override from command line
-    int tempoOverride = options.getUsecPerBeat();
-    
     isVerbose_ = options.isVerbose();
     
     // Check if file exists BEFORE setting up callback
@@ -86,6 +83,9 @@ bool MidiLoader::loadFile(const std::string& path, const Options& options) {
         
         // Calculate timing values (extracted from play.cpp lines 383-390)
         uint16_t ppq = midiFile_.TimeDivision();
+        if (midiFile_.Tracks() > 0) {
+            eventProcessor_->resolveBeat(midiFile_[0], ppq, options);
+        }
         uSecPerTick_ = eventProcessor_->getUSecPerQuarter() / ppq;
         
         if (eventProcessor_->getPauseTicks().isNull()) {
@@ -164,6 +164,10 @@ int MidiLoader::getFileTempo() const {
 
 int MidiLoader::getBpm() const {
     return eventProcessor_->getBpm();
+}
+
+double MidiLoader::speedForBpm(int bpm) const {
+    return eventProcessor_->speedForBpm(bpm);
 }
 
 MidiTicks MidiLoader::getPauseTicks() const {

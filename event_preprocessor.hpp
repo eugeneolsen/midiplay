@@ -2,6 +2,7 @@
 
 #include <cxxmidi/event.hpp>
 #include <cxxmidi/message.hpp>
+#include <cxxmidi/track.hpp>
 #include <string>
 #include <vector>
 #include <cstdint>
@@ -84,8 +85,12 @@ public:
     // Calculated values
     int getVerses() const { return verses_; }
     int getUSecPerQuarter() const { return uSecPerQuarter_; }
+    // Tempos are in beats of the file's main time signature per minute
+    // (dotted quarters in 6/8), not the quarter notes MIDI stores.
     int getFileTempo() const { return fileTempo_; }
     int getBpm() const { return bpm_; }
+    // Playback speed, relative to the file's, that plays it at bpm.
+    double speedForBpm(int bpm) const;
     MidiTicks getPauseTicks() const { return pauseTicks_; }
     
     // State flags
@@ -96,6 +101,13 @@ public:
      * Reset processor state for new file
      */
     void reset();
+    
+    /**
+     * Finds the beat from the time signatures of track 0 and converts the
+     * tempo to it. Call once the whole file is loaded: a pickup measure's
+     * signature is followed by the main one later in the track.
+     */
+    void resolveBeat(const cxxmidi::Track& track0, uint16_t ticksPerQuarter, const Options& options);
     
     /**
      * Set verses from command-line options (called after loading)
@@ -109,6 +121,8 @@ private:
     void processTempoEvent(const cxxmidi::Event& event, const Options& options);
     void processKeySignatureEvent(const cxxmidi::Event& event);
     void processTimeSignatureEvent(const cxxmidi::Event& event);
+    void updateFileTempo();
+    int resolveBpm(const Options& options) const;
     
     /**
      * Process custom meta events for data extraction
@@ -135,6 +149,8 @@ private:
     int uSecPerQuarter_;
     int fileTempo_;
     int bpm_;
+    double fileQpm_;          // quarter notes per minute
+    double beatInQuarters_;
     MidiTicks pauseTicks_;
     
     bool potentialStuckNote_;

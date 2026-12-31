@@ -34,7 +34,7 @@ PlaybackOrchestrator::PlaybackOrchestrator(PlayerSync& player,
 
 void PlaybackOrchestrator::initialize() {
     baseSpeed_ = midiLoader_.getSpeed();
-    baseTempo_ = static_cast<float>(midiLoader_.getBpm() / static_cast<float>(midiLoader_.getFileTempo()));
+    baseTempo_ = static_cast<float>(midiLoader_.speedForBpm(midiLoader_.getBpm()));
     
     // Set initial speed
     player_.SetSpeed(baseTempo_ * baseSpeed_);
